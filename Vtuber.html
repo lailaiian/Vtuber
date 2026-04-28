@@ -3,14 +3,14 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>AI VTuber Pumpkin - Split Screen</title>
+<title>AI VTuber Pumpkin - Pro Split Screen</title>
 
 <style>
   body {
     margin: 0;
     overflow: hidden;
-    background: black;
-    font-family: sans-serif;
+    background: #0a0a0a;
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
     display: flex;
     justify-content: center;
     align-items: center;
@@ -19,23 +19,54 @@
 
   #ui {
     position: fixed;
-    top: 20px;
-    left: 20px;
+    top: 25px;
+    left: 25px;
     z-index: 10;
     color: white;
-    background: rgba(0, 0, 0, 0.6);
-    padding: 15px;
-    border-radius: 10px;
+    background: rgba(20, 20, 20, 0.85);
+    backdrop-filter: blur(8px);
+    padding: 20px;
+    border-radius: 12px;
+    border: 1px solid rgba(255, 140, 0, 0.3);
     pointer-events: none;
+    box-shadow: 0 8px 32px rgba(0,0,0,0.5);
   }
 
-  h3 { margin: 0; color: #ff8c00; }
-  p { margin: 5px 0 0; font-size: 0.9rem; opacity: 0.8; }
+  h3 { 
+    margin: 0; 
+    color: #ff8c00; 
+    text-transform: uppercase;
+    letter-spacing: 2px;
+    font-size: 1.2rem;
+  }
+  
+  .status {
+    display: flex;
+    align-items: center;
+    margin-top: 8px;
+    font-size: 0.85rem;
+  }
+
+  .dot {
+    width: 8px;
+    height: 8px;
+    background: #ff4d4d;
+    border-radius: 50%;
+    margin-right: 8px;
+    animation: blink 1.5s infinite;
+  }
+
+  @keyframes blink {
+    0% { opacity: 1; }
+    50% { opacity: 0.3; }
+    100% { opacity: 1; }
+  }
 
   canvas {
-    max-width: 100%;
-    max-height: 100%;
+    max-width: 100vw;
+    max-height: 100vh;
     object-fit: contain;
+    background: #000;
   }
 
   video {
@@ -47,9 +78,12 @@
 <body>
 
 <div id="ui">
-  <h3>🎃 VTuber Pumpkin Split</h3>
-
-  <p>左：現實 | 右：虛擬</p>
+  <h3>🎃 Pumpkin Live</h3>
+  <div class="status">
+    <div class="dot" id="status-dot"></div>
+    <span id="status-text">載入 AI 模型中...</span>
+  </div>
+  <p style="margin: 10px 0 0; font-size: 0.8rem; opacity: 0.6;">左：現實捕捉 | 右：虛擬化身</p>
 </div>
 
 <video id="video" autoplay playsinline muted></video>
@@ -61,21 +95,28 @@ import { FaceLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@m
 const video = document.getElementById("video");
 const canvas = document.getElementById("canvas");
 const ctx = canvas.getContext("2d");
+const statusDot = document.getElementById("status-dot");
+const statusText = document.getElementById("status-text");
 
 let faceLandmarker;
 let cameraReady = false;
 
-// ---------------- CAMERA ----------------
+// ---------------- 鏡頭設定 ----------------
 async function setupCamera() {
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ 
-      video: { width: 1280, height: 720 } 
+      video: { 
+        width: { ideal: 1280 }, 
+        height: { ideal: 720 },
+        facingMode: "user"
+      } 
     });
     video.srcObject = stream;
 
     return new Promise(resolve => {
       video.onloadedmetadata = async () => {
         await video.play();
+        // 根據影片比例調整畫布
         canvas.width = video.videoWidth;
         canvas.height = video.videoHeight;
         cameraReady = true;
@@ -83,11 +124,12 @@ async function setupCamera() {
       };
     });
   } catch (e) {
+    statusText.innerText = "無法開啟攝影機";
     console.error("❌ camera failed", e);
   }
 }
 
-// ---------------- AI ----------------
+// ---------------- AI 模型設定 ----------------
 async function setupAI() {
   try {
     const filesetResolver = await FilesetResolver.forVisionTasks(
@@ -102,75 +144,115 @@ async function setupAI() {
       runningMode: "VIDEO",
       numFaces: 1
     });
+    statusText.innerText = "系統就緒";
+    statusDot.style.background = "#4bff4b";
     console.log("✅ AI model loaded");
   } catch (e) {
+    statusText.innerText = "AI 載入失敗";
     console.error("❌ AI load failed", e);
   }
 }
 
-// ---------------- DRAW PUMPKIN ----------------
+// ---------------- 繪製南瓜模型 ----------------
 function drawPumpkin(x, y, tilt, eyeOpen, mouthOpen) {
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(tilt);
 
-  // 🎃 臉部
+  // 🎃 臉部本體 (漸層感)
+  const grad = ctx.createRadialGradient(0, 0, 20, 0, 0, 90);
+  grad.addColorStop(0, "#ffaa00");
+  grad.addColorStop(1, "#e65c00");
+  
   ctx.beginPath();
   ctx.arc(0, 0, 90, 0, Math.PI * 2);
-  ctx.fillStyle = "#ff8c00";
+  ctx.fillStyle = grad;
   ctx.fill();
-
-  // 梗
-  ctx.fillStyle = "#5c3d00";
-  ctx.fillRect(-10, -120, 20, 40);
-
-  // 👁️ 眼睛
-  ctx.fillStyle = "yellow";
-  ctx.shadowColor = "yellow";
-  ctx.shadowBlur = 15;
-
-  if (eyeOpen) {
+  
+  // 增加紋路感
+  ctx.strokeStyle = "rgba(0,0,0,0.1)";
+  ctx.lineWidth = 2;
+  for(let i=-60; i<=60; i+=30) {
     ctx.beginPath();
-    ctx.moveTo(-40, -20); ctx.lineTo(-20, -60); ctx.lineTo(-10, -20);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.moveTo(40, -20); ctx.lineTo(20, -60); ctx.lineTo(10, -20);
-    ctx.fill();
-  } else {
-    ctx.fillRect(-40, -35, 25, 8);
-    ctx.fillRect(15, -35, 25, 8);
+    ctx.ellipse(0, 0, Math.abs(i)+30, 90, 0, 0, Math.PI*2);
+    ctx.stroke();
   }
 
-  // 😈 嘴巴 (更新為三角形邏輯)
-  ctx.shadowBlur = 0;
-  ctx.fillStyle = "black";
-  if (mouthOpen) {
+  // 頂部的梗
+  ctx.fillStyle = "#2d4a1e";
+  ctx.beginPath();
+  ctx.moveTo(-15, -85);
+  ctx.quadraticCurveTo(0, -130, 20, -110);
+  ctx.lineTo(10, -85);
+  ctx.fill();
+
+  // 👁️ 眼睛 (發光效果)
+  ctx.fillStyle = "#fff700";
+  ctx.shadowColor = "#ffcc00";
+  ctx.shadowBlur = 20;
+
+  if (eyeOpen) {
+    // 左眼
     ctx.beginPath();
-    ctx.moveTo(0, 80);     // 下點 (稍微往上移一點點以免超出臉部)
-    ctx.lineTo(-40, 30);   // 左上
-    ctx.lineTo(40, 30);    // 右上
+    ctx.moveTo(-45, -15); ctx.lineTo(-25, -55); ctx.lineTo(-10, -15);
+    ctx.closePath();
+    ctx.fill();
+    // 右眼
+    ctx.beginPath();
+    ctx.moveTo(45, -15); ctx.lineTo(25, -55); ctx.lineTo(10, -15);
     ctx.closePath();
     ctx.fill();
   } else {
-    // 閉嘴時維持一條細線
-    ctx.fillRect(-40, 45, 80, 8);
+    // 眨眼效果
+    ctx.strokeStyle = "#fff700";
+    ctx.lineWidth = 6;
+    ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(-45, -30); ctx.lineTo(-15, -30); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(45, -30); ctx.lineTo(15, -30); ctx.stroke();
+  }
+
+  // 😈 嘴巴
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = "#1a0f00";
+  if (mouthOpen) {
+    ctx.beginPath();
+    ctx.moveTo(-50, 30);
+    ctx.quadraticCurveTo(0, 100, 50, 30); // 大嘴巴下弧
+    ctx.quadraticCurveTo(0, 50, -50, 30); // 內縮弧度
+    ctx.fill();
+    
+    // 牙齒
+    ctx.fillStyle = "#ffaa00";
+    ctx.beginPath();
+    ctx.moveTo(-20, 38); ctx.lineTo(-10, 50); ctx.lineTo(0, 38); ctx.fill();
+  } else {
+    // 微笑細線
+    ctx.strokeStyle = "#1a0f00";
+    ctx.lineWidth = 5;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(-40, 45);
+    ctx.quadraticCurveTo(0, 60, 40, 45);
+    ctx.stroke();
   }
 
   ctx.restore();
 }
 
-// ---------------- MAIN RENDER LOOP ----------------
+// ---------------- 主渲染迴圈 ----------------
 async function render() {
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  // 清除畫布
+  ctx.fillStyle = "#000";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
 
   let detected = false;
-  let x = canvas.width * 0.75;
-  let y = canvas.height / 2;
+  let targetX = canvas.width * 0.75;
+  let targetY = canvas.height / 2;
   let tilt = 0;
   let eyeOpen = true;
   let mouthOpen = false;
 
-  // ================= AI 偵測 =================
+  // ================= AI 偵測與數據計算 =================
   if (faceLandmarker && cameraReady) {
     const result = faceLandmarker.detectForVideo(video, performance.now());
 
@@ -179,52 +261,79 @@ async function render() {
       detected = true;
 
       const nose = lm[1];
+      // 鏡像坐標轉換 (1-nose.x 是因為攝影機通常是鏡像的)
+      // 將 x 限制在右側 50% ~ 100% 區間
+      targetX = (1 - nose.x) * (canvas.width / 2) + (canvas.width / 2);
+      targetY = nose.y * canvas.height;
 
-      // 👉 鏡像處理並限制在右半邊
-      x = (1 - nose.x) * (canvas.width / 2) + (canvas.width / 2);
-      y = nose.y * canvas.height;
+      // 計算頭部傾斜度 (利用兩眼間的 y 軸差)
+      tilt = (lm[33].y - lm[263].y) * 2.5;
 
-      tilt = (lm[33].y - lm[263].y) * 2;
-      eyeOpen = Math.abs(lm[159].y - lm[145].y) > 0.01;
-      mouthOpen = Math.abs(lm[13].y - lm[14].y) > 0.01;
+      // 判斷眼睛張開程度
+      const leftEyeDist = Math.abs(lm[159].y - lm[145].y);
+      eyeOpen = leftEyeDist > 0.01;
+
+      // 判斷嘴巴張開程度
+      const mouthDist = Math.abs(lm[13].y - lm[14].y);
+      mouthOpen = mouthDist > 0.01;
     }
   }
 
-  // ================= 左邊：現實 (鏡像顯示) =================
+  // ================= 左半邊：現實畫面 (鏡像) =================
   if (cameraReady) {
     ctx.save();
+    // 繪製左半部裁剪區域
+    ctx.beginPath();
+    ctx.rect(0, 0, canvas.width / 2, canvas.height);
+    ctx.clip();
+    
+    // 鏡像翻轉繪製
     ctx.translate(canvas.width / 2, 0);
     ctx.scale(-1, 1);
     ctx.drawImage(video, 0, 0, canvas.width / 2, canvas.height);
     ctx.restore();
   }
 
-  // 右半邊背景
-  ctx.fillStyle = "#1a1a1a";
+  // ================= 右半邊：虛擬背景 =================
+  ctx.fillStyle = "#121212";
   ctx.fillRect(canvas.width / 2, 0, canvas.width / 2, canvas.height);
+  
+  // 裝飾性背景網格 (選配)
+  ctx.strokeStyle = "rgba(255, 140, 0, 0.05)";
+  ctx.lineWidth = 1;
+  for(let i=canvas.width/2; i<canvas.width; i+=40) {
+    ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, canvas.height); ctx.stroke();
+  }
 
-  // 分隔線
-  ctx.strokeStyle = "white";
-  ctx.lineWidth = 4;
+  // 中央分割線 (霓虹效果)
+  ctx.shadowColor = "#ff8c00";
+  ctx.shadowBlur = 10;
+  ctx.strokeStyle = "#ff8c00";
+  ctx.lineWidth = 3;
   ctx.beginPath();
   ctx.moveTo(canvas.width / 2, 0);
   ctx.lineTo(canvas.width / 2, canvas.height);
   ctx.stroke();
+  ctx.shadowBlur = 0;
 
-  // ================= 繪製南瓜 =================
+  // ================= 繪製南瓜角色 =================
   if (!detected) {
-    drawPumpkin(canvas.width * 0.75, canvas.height / 2, 0, true, false);
-    ctx.fillStyle = "#ff4d4d";
-    ctx.font = "bold 30px sans-serif";
-    ctx.fillText("⚠️ 沒抓到臉", canvas.width / 2 + 30, 60);
+    // 沒偵測到時在中央晃動
+    const idleY = (canvas.height / 2) + Math.sin(Date.now() / 500) * 10;
+    drawPumpkin(canvas.width * 0.75, idleY, 0, true, false);
+    
+    ctx.fillStyle = "rgba(255, 77, 77, 0.8)";
+    ctx.font = "bold 24px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("WAITING FOR FACE...", canvas.width * 0.75, 100);
   } else {
-    drawPumpkin(x, y, tilt, eyeOpen, mouthOpen);
+    drawPumpkin(targetX, targetY, tilt, eyeOpen, mouthOpen);
   }
 
   requestAnimationFrame(render);
 }
 
-// ---------------- START ----------------
+// ---------------- 啟動程序 ----------------
 window.onload = async () => {
   await setupCamera();
   await setupAI();
