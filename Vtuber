@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI VTuber Pumpkin - Split Screen</title>
+
+<style>
+  body {
+    margin: 0;
+    overflow: hidden;
+    background: black;
+    font-family: sans-serif;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    height: 100vh;
+  }
+
+  #ui {
+    position: fixed;
+    top: 20px;
+    left: 20px;
+    z-index: 10;
+    color: white;
+    background: rgba(0, 0, 0, 0.6);
+    padding: 15px;
+    border-radius: 10px;
+    pointer-events: none;
+  }
+
+  h3 { margin: 0; color: #ff8c00; }
+  p { margin: 5px 0 0; font-size: 0.9rem; opacity: 0.8; }
+
+  canvas {
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+  }
+
+  video {
+    display: none;
+  }
+</style>
+</head>
+
+<body>
+
+<div id="ui">
+  <h3>🎃 VTuber Pumpkin Split</h3>
+
+  <p>左：現實 | 右：虛擬</p>
+</div>
+
+<video id="video" autoplay playsinline muted></video>
+<canvas id="canvas"></canvas>
+
+<script type="module">
+import { FaceLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.0";
+
+const video = document.getElementById("video");
+const canvas = document.getElementById("canvas");
+const ctx = canvas.getContext("2d");
+
+let faceLandmarker;
+let cameraReady = false;
+
+// ---------------- CAMERA ----------------
+async function setupCamera() {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ 
+      video: { width: 1280, height: 720 } 
+    });
+    video.srcObject = stream;
+
+    return new Promise(resolve => {
+      video.onloadedmetadata = async () => {
+        await video.play();
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        cameraReady = true;
+        resolve();
+      };
+    });
+  } catch (e) {
+    console.error("❌ camera failed", e);
+  }
+}
+
+// ---------------- AI ----------------
+async function setupAI() {
+  try {
+    const filesetResolver = await FilesetResolver.forVisionTasks(
+      "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.0/wasm"
+    );
+
+    faceLandmarker = await FaceLandmarker.createFromOptions(filesetResolver, {
+      baseOptions: {
+        modelAssetPath: "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
+        delegate: "GPU"
+      },
+      runningMode: "VIDEO",
+      numFaces: 1
+    });
+    console.log("✅ AI model loaded");
+  } catch (e) {
+    console.error("❌ AI load failed", e);
+  }
+}
+
+// ---------------- DRAW PUMPKIN ----------------
+function drawPumpkin(x, y, tilt, eyeOpen, mouthOpen) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(tilt);
+
+  // 🎃 臉部
+  ctx.beginPath();
+  ctx.arc(0, 0, 90, 0, Math.PI * 2);
+  ctx.fillStyle = "#ff8c00";
+  ctx.fill();
+
+  // 梗
+  ctx.fillStyle = "#5c3d00";
+  ctx.fillRect(-10, -120, 20, 40);
+
+  // 👁️ 眼睛
+  ctx.fillStyle = "yellow";
+  ctx.shadowColor = "yellow";
+  ctx.shadowBlur = 15;
+
+  if (eyeOpen) {
+    ctx.beginPath();
+    ctx.moveTo(-40, -20); ctx.lineTo(-20, -60); ctx.lineTo(-10, -20);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(40, -20); ctx.lineTo(20, -60); ctx.lineTo(10, -20);
+    ctx.fill();
+  } else {
+    ctx.fillRect(-40, -35, 25, 8);
+    ctx.fillRect(15, -35, 25, 8);
+  }
+
+  // 😈 嘴巴 (更新為三角形邏輯)
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = "black";
+  if (mouthOpen) {
+    ctx.beginPath();
+    ctx.moveTo(0, 80);     // 下點 (稍微往上移一點點以免超出臉部)
+    ctx.lineTo(-40, 30);   // 左上
+    ctx.lineTo(40, 30);    // 右上
+    ctx.closePath();
+    ctx.fill();
+  } else {
+    // 閉嘴時維持一條細線
+    ctx.fillRect(-40, 45, 80, 8);
+  }
+
+  ctx.restore();
+}
+
+// ---------------- MAIN RENDER LOOP ----------------
+async function render() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  let detected = false;
+  let x = canvas.width * 0.75;
+  let y = canvas.height / 2;
+  let tilt = 0;
+  let eyeOpen = true;
+  let mouthOpen = false;
+
+  // ================= AI 偵測 =================
+  if (faceLandmarker && cameraReady) {
+    const result = faceLandmarker.detectForVideo(video, performance.now());
+
+    if (result.faceLandmarks && result.faceLandmarks.length > 0) {
+      const lm = result.faceLandmarks[0];
+      detected = true;
+
+      const nose = lm[1];
+
+      // 👉 鏡像處理並限制在右半邊
+      x = (1 - nose.x) * (canvas.width / 2) + (canvas.width / 2);
+      y = nose.y * canvas.height;
+
+      tilt = (lm[33].y - lm[263].y) * 2;
+      eyeOpen = Math.abs(lm[159].y - lm[145].y) > 0.01;
+      mouthOpen = Math.abs(lm[13].y - lm[14].y) > 0.01;
+    }
+  }
+
+  // ================= 左邊：現實 (鏡像顯示) =================
+  if (cameraReady) {
+    ctx.save();
+    ctx.translate(canvas.width / 2, 0);
+    ctx.scale(-1, 1);
+    ctx.drawImage(video, 0, 0, canvas.width / 2, canvas.height);
+    ctx.restore();
+  }
+
+  // 右半邊背景
+  ctx.fillStyle = "#1a1a1a";
+  ctx.fillRect(canvas.width / 2, 0, canvas.width / 2, canvas.height);
+
+  // 分隔線
+  ctx.strokeStyle = "white";
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(canvas.width / 2, 0);
+  ctx.lineTo(canvas.width / 2, canvas.height);
+  ctx.stroke();
+
+  // ================= 繪製南瓜 =================
+  if (!detected) {
+    drawPumpkin(canvas.width * 0.75, canvas.height / 2, 0, true, false);
+    ctx.fillStyle = "#ff4d4d";
+    ctx.font = "bold 30px sans-serif";
+    ctx.fillText("⚠️ 沒抓到臉", canvas.width / 2 + 30, 60);
+  } else {
+    drawPumpkin(x, y, tilt, eyeOpen, mouthOpen);
+  }
+
+  requestAnimationFrame(render);
+}
+
+// ---------------- START ----------------
+window.onload = async () => {
+  await setupCamera();
+  await setupAI();
+  requestAnimationFrame(render);
+};
+
+</script>
+</body>
+</html>
